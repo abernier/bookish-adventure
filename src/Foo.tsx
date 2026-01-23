@@ -48,6 +48,11 @@ export function Foo({ items = defaultItems }: FooProps) {
   const pathItemsRef = useRef<TocItemWithPath[]>([]);
   const pathLengthRef = useRef<number>(0);
 
+  // Store last active range to prevent line from disappearing between sections
+  const lastActiveRangeRef = useRef<{ start: number; end: number } | null>(
+    null,
+  );
+
   // Factor of screen size that the element must cross
   // before it's considered visible
   const TOP_MARGIN = 0.1;
@@ -163,15 +168,30 @@ export function Foo({ items = defaultItems }: FooProps) {
       }
     });
 
-    // Update SVG path attributes
+    // Update SVG path attributes with sticky behavior
     if (visibleItems > 0 && pathStart < pathEnd) {
+      // Case 1: Active items visible - draw and save position
       tocPath.setAttribute("stroke-dashoffset", "1");
       tocPath.setAttribute(
         "stroke-dasharray",
         `1,${pathStart},${pathEnd - pathStart},${pathLengthRef.current}`,
       );
       tocPath.setAttribute("opacity", "1");
+
+      // Save this position as the last known active range
+      lastActiveRangeRef.current = { start: pathStart, end: pathEnd };
+    } else if (lastActiveRangeRef.current) {
+      // Case 2: No active items (in margin), but we have a previous position
+      // Keep the line at the last position instead of hiding it
+      const { start, end } = lastActiveRangeRef.current;
+      tocPath.setAttribute(
+        "stroke-dasharray",
+        `1,${start},${end - start},${pathLengthRef.current}`,
+      );
+      // Keep opacity at 1 to maintain visibility
+      tocPath.setAttribute("opacity", "1");
     } else {
+      // Case 3: Nothing to show (beginning of page)
       tocPath.setAttribute("opacity", "0");
     }
   }, [activeIds]);
@@ -227,6 +247,7 @@ export function Foo({ items = defaultItems }: FooProps) {
             <li key={item.id}>
               <a
                 href={`#${item.id}`}
+                aria-current={isActive ? "location" : undefined}
                 className={`block text-[#aaa] transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] ${
                   isActive ? "visible text-[#111] translate-x-[5px]" : ""
                 }`}

@@ -33,7 +33,7 @@ export const St1: Story = {
           <Foo {...args} />
         </div>
         <div className="p-8 pl-[calc(14em+3em+2em)] text-base leading-[1.6] max-w-[1200px] max-xl:text-sm">
-          <article className="p-4 max-w-[800px] text-[1.2em] [&_h2]:pt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:mb-2 [&_h2]:mt-[0.67em] [&_h3]:pt-4 [&_h3]:text-xl [&_h3]:font-bold [&_h3]:mb-2 [&_h3]:mt-[1em] [&_img]:max-w-full [&_p]:mb-4 [&_a]:text-blue-600 [&_a]:underline [&_a:hover]:text-blue-800">
+          <article className="p-4 max-w-[800px] text-[1.2em] [&_h2]:scroll-mt-24 [&_h2]:pt-4 [&_h2]:text-2xl [&_h2]:font-bold [&_h2]:mb-2 [&_h2]:mt-[0.67em] [&_h3]:scroll-mt-24 [&_h3]:pt-4 [&_h3]:text-xl [&_h3]:font-bold [&_h3]:mb-2 [&_h3]:mt-[1em] [&_img]:max-w-full [&_p]:mb-4 [&_a]:text-blue-600 [&_a]:underline [&_a:hover]:text-blue-800 [&_section]:scroll-mt-24 [&_[id]]:scroll-mt-24">
             <section id="intro">
               <h2>Progress Nav</h2>
               <p>

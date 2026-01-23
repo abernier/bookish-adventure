@@ -7,6 +7,11 @@
   --sb-foreground: white;
 }
 
+/* Smooth scrolling for better UX with TOC navigation */
+html {
+  scroll-behavior: smooth;
+}
+
 body:not(:has(.sbdocs)),
 .docs-story {
   background: var(--sb-background);
