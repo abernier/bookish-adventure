@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useMemo } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
+import { useTocObserver } from "./useTocObserver";
 
 interface TocItem {
   id: string;
@@ -35,8 +36,7 @@ const defaultItems: TocItem[] = [
 ];
 
 interface TocItemWithPath {
-  anchor: HTMLAnchorElement;
-  target: HTMLElement;
+  id: string;
   pathStart: number;
   pathEnd: number;
 }
@@ -44,18 +44,31 @@ interface TocItemWithPath {
 export function Foo({ items = defaultItems }: FooProps) {
   const tocRef = useRef<HTMLElement>(null);
   const pathRef = useRef<SVGPathElement>(null);
-  const tocItemsRef = useRef<TocItemWithPath[]>([]);
+  const itemsRefMapRef = useRef<Map<string, HTMLAnchorElement>>(new Map());
+  const pathItemsRef = useRef<TocItemWithPath[]>([]);
   const pathLengthRef = useRef<number>(0);
-  const lastPathStartRef = useRef<number | undefined>(undefined);
-  const lastPathEndRef = useRef<number | undefined>(undefined);
-  const rafIdRef = useRef<number | undefined>(undefined);
-  const observerRef = useRef<IntersectionObserver | undefined>(undefined);
-  const visibleSectionsRef = useRef<Set<string>>(new Set());
 
   // Factor of screen size that the element must cross
   // before it's considered visible
   const TOP_MARGIN = 0.1;
   const BOTTOM_MARGIN = 0.2;
+
+  // Extract all IDs from items (including nested)
+  const allIds = useMemo(() => {
+    const extractIds = (items: TocItem[]): string[] => {
+      return items.flatMap((item) => [
+        item.id,
+        ...(item.children ? extractIds(item.children) : []),
+      ]);
+    };
+    return extractIds(items);
+  }, [items]);
+
+  // Use the custom hook to track visible sections declaratively
+  const activeIds = useTocObserver(allIds, {
+    topMargin: TOP_MARGIN,
+    bottomMargin: BOTTOM_MARGIN,
+  });
 
   const drawPath = () => {
     if (!tocRef.current || !pathRef.current) return;
@@ -63,25 +76,25 @@ export function Foo({ items = defaultItems }: FooProps) {
     const tocPath = pathRef.current;
     const anchors = tocRef.current.querySelectorAll("a");
 
-    // Build tocItems array
-    tocItemsRef.current = Array.from(anchors)
-      .map((anchor) => {
-        const href = anchor.getAttribute("href");
-        if (!href) return null;
-        const target = document.getElementById(href.slice(1));
+    // Build refs map and path items
+    itemsRefMapRef.current.clear();
+    pathItemsRef.current = [];
 
-        return target
-          ? {
-              anchor: anchor as HTMLAnchorElement,
-              target,
-              pathStart: 0,
-              pathEnd: 0,
-            }
-          : null;
-      })
-      .filter((item): item is TocItemWithPath => item !== null);
+    Array.from(anchors).forEach((anchor) => {
+      const href = anchor.getAttribute("href");
+      if (!href) return;
+      const id = href.slice(1);
+      const target = document.getElementById(id);
 
-    // Check if getTotalLength is available (not available in jsdom)
+      if (target) {
+        // Store reference in map for quick access
+        itemsRefMapRef.current.set(id, anchor as HTMLAnchorElement);
+      }
+    });
+
+    // Check if getTotalLength is available
+    // This method is not available in jsdom (used in tests), so we check before using it
+    // to avoid runtime errors in test environments
     if (typeof tocPath.getTotalLength !== "function") {
       return;
     }
@@ -90,23 +103,32 @@ export function Foo({ items = defaultItems }: FooProps) {
     const path: (string | number)[] = [];
     let pathIndent: number | undefined;
 
-    tocItemsRef.current.forEach((tocItem, i) => {
-      const x = tocItem.anchor.offsetLeft - 5;
-      const y = tocItem.anchor.offsetTop;
-      const height = tocItem.anchor.offsetHeight;
+    Array.from(anchors).forEach((anchor, i) => {
+      const href = anchor.getAttribute("href");
+      if (!href) return;
+      const id = href.slice(1);
+
+      const x = anchor.offsetLeft - 5;
+      const y = anchor.offsetTop;
+      const height = anchor.offsetHeight;
+
+      let pathStart = 0;
+      let pathEnd = 0;
 
       if (i === 0) {
         path.push("M", x, y, "L", x, y + height);
-        tocItem.pathStart = 0;
+        pathStart = 0;
       } else {
         // Draw an additional line when there's a change in indent levels
-        if (pathIndent !== x) path.push("L", pathIndent!, y);
+        if (pathIndent !== undefined && pathIndent !== x) {
+          path.push("L", pathIndent, y);
+        }
 
         path.push("L", x, y);
 
         // Set the current path so that we can measure it
         tocPath.setAttribute("d", path.join(" "));
-        tocItem.pathStart = tocPath.getTotalLength() || 0;
+        pathStart = tocPath.getTotalLength() || 0;
 
         path.push("L", x, y + height);
       }
@@ -114,70 +136,45 @@ export function Foo({ items = defaultItems }: FooProps) {
       pathIndent = x;
 
       tocPath.setAttribute("d", path.join(" "));
-      tocItem.pathEnd = tocPath.getTotalLength();
+      pathEnd = tocPath.getTotalLength();
+
+      pathItemsRef.current.push({ id, pathStart, pathEnd });
     });
 
     pathLengthRef.current = tocPath.getTotalLength();
-
-    sync();
   };
 
-  const sync = () => {
-    // Cancel any pending animation frame
-    if (rafIdRef.current !== undefined) {
-      return;
-    }
+  // Update SVG path based on activeIds changes
+  useEffect(() => {
+    if (!pathRef.current) return;
 
-    // Use requestAnimationFrame to sync updates with browser refresh
-    rafIdRef.current = requestAnimationFrame(() => {
-      rafIdRef.current = undefined;
+    const tocPath = pathRef.current;
 
-      if (!pathRef.current) return;
+    let pathStart = pathLengthRef.current;
+    let pathEnd = 0;
+    let visibleItems = 0;
 
-      const tocPath = pathRef.current;
-
-      let pathStart = pathLengthRef.current;
-      let pathEnd = 0;
-
-      let visibleItems = 0;
-
-      // Use IntersectionObserver data instead of getBoundingClientRect
-      tocItemsRef.current.forEach((tocItem) => {
-        const isVisible = visibleSectionsRef.current.has(tocItem.target.id);
-
-        if (isVisible) {
-          pathStart = Math.min(tocItem.pathStart, pathStart);
-          pathEnd = Math.max(tocItem.pathEnd, pathEnd);
-
-          visibleItems += 1;
-          tocItem.anchor.classList.add("visible");
-        } else {
-          tocItem.anchor.classList.remove("visible");
-        }
-      });
-
-      // Specify the visible path or hide the path altogether
-      // if there are no visible items
-      if (visibleItems > 0 && pathStart < pathEnd) {
-        if (
-          pathStart !== lastPathStartRef.current ||
-          pathEnd !== lastPathEndRef.current
-        ) {
-          tocPath.setAttribute("stroke-dashoffset", "1");
-          tocPath.setAttribute(
-            "stroke-dasharray",
-            `1,${pathStart},${pathEnd - pathStart},${pathLengthRef.current}`,
-          );
-          tocPath.setAttribute("opacity", "1");
-        }
-      } else {
-        tocPath.setAttribute("opacity", "0");
+    // Calculate the range of the path based on active IDs
+    pathItemsRef.current.forEach((pathItem) => {
+      if (activeIds.has(pathItem.id)) {
+        pathStart = Math.min(pathItem.pathStart, pathStart);
+        pathEnd = Math.max(pathItem.pathEnd, pathEnd);
+        visibleItems += 1;
       }
-
-      lastPathStartRef.current = pathStart;
-      lastPathEndRef.current = pathEnd;
     });
-  };
+
+    // Update SVG path attributes
+    if (visibleItems > 0 && pathStart < pathEnd) {
+      tocPath.setAttribute("stroke-dashoffset", "1");
+      tocPath.setAttribute(
+        "stroke-dasharray",
+        `1,${pathStart},${pathEnd - pathStart},${pathLengthRef.current}`,
+      );
+      tocPath.setAttribute("opacity", "1");
+    } else {
+      tocPath.setAttribute("opacity", "0");
+    }
+  }, [activeIds]);
 
   // Debounced resize handler using usehooks-ts for better performance
   const debouncedResize = useDebounceCallback(() => {
@@ -188,69 +185,29 @@ export function Foo({ items = defaultItems }: FooProps) {
   useEventListener("resize", debouncedResize);
 
   useEffect(() => {
-    // Set up Intersection Observer for better performance
-    const setupIntersectionObserver = () => {
-      // Calculate root margins based on TOP_MARGIN and BOTTOM_MARGIN
-      const rootMarginTop = `-${TOP_MARGIN * 100}%`;
-      const rootMarginBottom = `-${BOTTOM_MARGIN * 100}%`;
-
-      observerRef.current = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
-            if (entry.isIntersecting) {
-              visibleSectionsRef.current.add(entry.target.id);
-            } else {
-              visibleSectionsRef.current.delete(entry.target.id);
-            }
-          });
-          // Trigger sync when visibility changes
-          sync();
-        },
-        {
-          rootMargin: `${rootMarginTop} 0px ${rootMarginBottom} 0px`,
-          threshold: [0, 0.1, 0.5, 1.0], // Multiple thresholds for smooth transitions
-        },
-      );
-
-      // Observe all target elements
-      tocItemsRef.current.forEach((tocItem) => {
-        if (observerRef.current) {
-          observerRef.current.observe(tocItem.target);
-        }
-      });
-    };
-
-    // Initial draw and observer setup
+    // Initial draw
     drawPath();
-    setupIntersectionObserver();
-
-    return () => {
-      // Clean up intersection observer
-      if (observerRef.current) {
-        observerRef.current.disconnect();
-      }
-
-      // Clean up animation frame
-      if (rafIdRef.current !== undefined) {
-        cancelAnimationFrame(rafIdRef.current);
-      }
-    };
   }, [items]);
 
   const renderTocItems = (items: TocItem[], isNested = false) => {
     return (
       <ul className={isNested ? "pl-8 list-none p-0 m-0" : "list-none p-0 m-0"}>
-        {items.map((item) => (
-          <li key={item.id}>
-            <a
-              href={`#${item.id}`}
-              className="block text-[#aaa] transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] [&.visible]:text-[#111] [&.visible]:translate-x-[5px]"
-            >
-              {item.label}
-            </a>
-            {item.children && renderTocItems(item.children, true)}
-          </li>
-        ))}
+        {items.map((item) => {
+          const isActive = activeIds.has(item.id);
+          return (
+            <li key={item.id}>
+              <a
+                href={`#${item.id}`}
+                className={`block text-[#aaa] transition-all duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                  isActive ? "visible text-[#111] translate-x-[5px]" : ""
+                }`}
+              >
+                {item.label}
+              </a>
+              {item.children && renderTocItems(item.children, true)}
+            </li>
+          );
+        })}
       </ul>
     );
   };
