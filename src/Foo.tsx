@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useDebounceCallback, useEventListener } from "usehooks-ts";
 
 interface TocItem {
   id: string;
@@ -47,6 +48,9 @@ export function Foo({ items = defaultItems }: FooProps) {
   const pathLengthRef = useRef<number>(0);
   const lastPathStartRef = useRef<number | undefined>(undefined);
   const lastPathEndRef = useRef<number | undefined>(undefined);
+  const rafIdRef = useRef<number | undefined>(undefined);
+  const observerRef = useRef<IntersectionObserver | undefined>(undefined);
+  const visibleSectionsRef = useRef<Set<string>>(new Set());
 
   // Factor of screen size that the element must cross
   // before it's considered visible
@@ -119,68 +123,117 @@ export function Foo({ items = defaultItems }: FooProps) {
   };
 
   const sync = () => {
-    if (!pathRef.current) return;
-
-    const tocPath = pathRef.current;
-    const windowHeight = window.innerHeight;
-
-    let pathStart = pathLengthRef.current;
-    let pathEnd = 0;
-
-    let visibleItems = 0;
-
-    tocItemsRef.current.forEach((tocItem) => {
-      const targetBounds = tocItem.target.getBoundingClientRect();
-
-      if (
-        targetBounds.bottom > windowHeight * TOP_MARGIN &&
-        targetBounds.top < windowHeight * (1 - BOTTOM_MARGIN)
-      ) {
-        pathStart = Math.min(tocItem.pathStart, pathStart);
-        pathEnd = Math.max(tocItem.pathEnd, pathEnd);
-
-        visibleItems += 1;
-        tocItem.anchor.classList.add("visible");
-      } else {
-        tocItem.anchor.classList.remove("visible");
-      }
-    });
-
-    // Specify the visible path or hide the path altogether
-    // if there are no visible items
-    if (visibleItems > 0 && pathStart < pathEnd) {
-      if (
-        pathStart !== lastPathStartRef.current ||
-        pathEnd !== lastPathEndRef.current
-      ) {
-        tocPath.setAttribute("stroke-dashoffset", "1");
-        tocPath.setAttribute(
-          "stroke-dasharray",
-          `1,${pathStart},${pathEnd - pathStart},${pathLengthRef.current}`,
-        );
-        tocPath.setAttribute("opacity", "1");
-      }
-    } else {
-      tocPath.setAttribute("opacity", "0");
+    // Cancel any pending animation frame
+    if (rafIdRef.current !== undefined) {
+      return;
     }
 
-    lastPathStartRef.current = pathStart;
-    lastPathEndRef.current = pathEnd;
+    // Use requestAnimationFrame to sync updates with browser refresh
+    rafIdRef.current = requestAnimationFrame(() => {
+      rafIdRef.current = undefined;
+
+      if (!pathRef.current) return;
+
+      const tocPath = pathRef.current;
+
+      let pathStart = pathLengthRef.current;
+      let pathEnd = 0;
+
+      let visibleItems = 0;
+
+      // Use IntersectionObserver data instead of getBoundingClientRect
+      tocItemsRef.current.forEach((tocItem) => {
+        const isVisible = visibleSectionsRef.current.has(tocItem.target.id);
+
+        if (isVisible) {
+          pathStart = Math.min(tocItem.pathStart, pathStart);
+          pathEnd = Math.max(tocItem.pathEnd, pathEnd);
+
+          visibleItems += 1;
+          tocItem.anchor.classList.add("visible");
+        } else {
+          tocItem.anchor.classList.remove("visible");
+        }
+      });
+
+      // Specify the visible path or hide the path altogether
+      // if there are no visible items
+      if (visibleItems > 0 && pathStart < pathEnd) {
+        if (
+          pathStart !== lastPathStartRef.current ||
+          pathEnd !== lastPathEndRef.current
+        ) {
+          tocPath.setAttribute("stroke-dashoffset", "1");
+          tocPath.setAttribute(
+            "stroke-dasharray",
+            `1,${pathStart},${pathEnd - pathStart},${pathLengthRef.current}`,
+          );
+          tocPath.setAttribute("opacity", "1");
+        }
+      } else {
+        tocPath.setAttribute("opacity", "0");
+      }
+
+      lastPathStartRef.current = pathStart;
+      lastPathEndRef.current = pathEnd;
+    });
   };
 
-  useEffect(() => {
-    const handleResize = () => drawPath();
-    const handleScroll = () => sync();
-
-    window.addEventListener("resize", handleResize, false);
-    window.addEventListener("scroll", handleScroll, false);
-
-    // Initial draw
+  // Debounced resize handler using usehooks-ts for better performance
+  const debouncedResize = useDebounceCallback(() => {
     drawPath();
+  }, 150);
+
+  // Use useEventListener hook for cleaner event handling
+  useEventListener("resize", debouncedResize);
+
+  useEffect(() => {
+    // Set up Intersection Observer for better performance
+    const setupIntersectionObserver = () => {
+      // Calculate root margins based on TOP_MARGIN and BOTTOM_MARGIN
+      const rootMarginTop = `-${TOP_MARGIN * 100}%`;
+      const rootMarginBottom = `-${BOTTOM_MARGIN * 100}%`;
+
+      observerRef.current = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              visibleSectionsRef.current.add(entry.target.id);
+            } else {
+              visibleSectionsRef.current.delete(entry.target.id);
+            }
+          });
+          // Trigger sync when visibility changes
+          sync();
+        },
+        {
+          rootMargin: `${rootMarginTop} 0px ${rootMarginBottom} 0px`,
+          threshold: [0, 0.1, 0.5, 1.0], // Multiple thresholds for smooth transitions
+        },
+      );
+
+      // Observe all target elements
+      tocItemsRef.current.forEach((tocItem) => {
+        if (observerRef.current) {
+          observerRef.current.observe(tocItem.target);
+        }
+      });
+    };
+
+    // Initial draw and observer setup
+    drawPath();
+    setupIntersectionObserver();
 
     return () => {
-      window.removeEventListener("resize", handleResize);
-      window.removeEventListener("scroll", handleScroll);
+      // Clean up intersection observer
+      if (observerRef.current) {
+        observerRef.current.disconnect();
+      }
+
+      // Clean up animation frame
+      if (rafIdRef.current !== undefined) {
+        cancelAnimationFrame(rafIdRef.current);
+      }
     };
   }, [items]);
 
