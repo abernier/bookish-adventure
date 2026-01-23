@@ -76,7 +76,6 @@
     "react-dom": "^19.2.3"
   },
   "dependencies": {
-    "lodash-es": "^4.17.23",
     "usehooks-ts": "^3.1.1"
   }
 }
