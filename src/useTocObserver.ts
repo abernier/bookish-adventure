@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
 interface UseTocObserverOptions {
+  /** Decimal fraction of viewport height for top margin (e.g., 0.1 = 10% of viewport) */
   topMargin?: number;
+  /** Decimal fraction of viewport height for bottom margin (e.g., 0.2 = 20% of viewport) */
   bottomMargin?: number;
   thresholds?: number[];
 }
