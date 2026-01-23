@@ -28,47 +28,12 @@ export const St1: Story = {
   args: {},
   render: (args) => (
     <>
-      <style>{`
-        .story-toc-wrapper {
-          --menuWidth: 14em;
-          --menuPaddingLeft: 3em;
-        }
-        .story-toc-wrapper .toc {
-          position: fixed;
-          left: var(--menuPaddingLeft);
-          top: 5em;
-          padding: 1em;
-          width: var(--menuWidth);
-          line-height: 2;
-        }
-        .story-contents {
-          padding: 2em 2em 2em calc(var(--menuWidth) + var(--menuPaddingLeft) + 2em);
-          font-size: 16px;
-          line-height: 1.6;
-          max-width: 1200px;
-        }
-        .story-contents article {
-          padding: 1em;
-          max-width: 800px;
-          font-size: 1.2em;
-        }
-        .story-contents h2,
-        .story-contents h3 {
-          padding-top: 1em;
-        }
-        .story-contents img {
-          max-width: 100%;
-        }
-        @media screen and (max-width: 1200px) {
-          .story-contents {
-            font-size: 14px;
-          }
-        }
-      `}</style>
-      <div className="story-toc-wrapper">
-        <Foo {...args} />
-        <div className="story-contents">
-          <article>
+      <div>
+        <div className="[&_.toc]:fixed [&_.toc]:left-[3em] [&_.toc]:top-[5em] [&_.toc]:p-4 [&_.toc]:w-[14em] [&_.toc]:leading-[2]">
+          <Foo {...args} />
+        </div>
+        <div className="p-8 pl-[calc(14em+3em+2em)] text-base leading-[1.6] max-w-[1200px] max-xl:text-sm">
+          <article className="p-4 max-w-[800px] text-[1.2em] [&_h2]:pt-4 [&_h3]:pt-4 [&_img]:max-w-full">
             <section id="intro">
               <h2>Progress Nav</h2>
               <p>
