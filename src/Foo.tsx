@@ -184,18 +184,23 @@ export function Foo({ items = defaultItems }: FooProps) {
   // Use useEventListener hook for cleaner event handling
   useEventListener("resize", debouncedResize);
 
-  // NEW: Observer les changements de taille interne et les polices
+  // NEW: Observe internal size changes and font loading
   useEffect(() => {
-    // A. Gestion du chargement des polices
-    // Redessine le chemin une fois que les polices sont prêtes
-    document.fonts.ready.then(() => {
-      drawPath();
-    });
+    // A. Handle font loading
+    // Redraw the path once fonts are ready
+    document.fonts.ready
+      .then(() => {
+        drawPath();
+      })
+      .catch((error) => {
+        // Fonts API error should not break the component
+        console.warn("Font loading detection failed:", error);
+      });
 
-    // B. ResizeObserver sur le conteneur de la TOC
-    // Utile si la TOC est dans une layout flex/grid qui change dynamiquement
+    // B. ResizeObserver on the TOC container
+    // Useful if the TOC is in a flex/grid layout that changes dynamically
     const resizeObserver = new ResizeObserver(() => {
-      // On utilise la version debounced pour éviter de spammer
+      // Use the debounced version to avoid spamming
       debouncedResize();
     });
 
@@ -206,7 +211,7 @@ export function Foo({ items = defaultItems }: FooProps) {
     return () => {
       resizeObserver.disconnect();
     };
-  }, []); // [] car on veut juste lancer les observers au montage
+  }, []); // [] because we only want to set up observers on mount
 
   useEffect(() => {
     // Initial draw
