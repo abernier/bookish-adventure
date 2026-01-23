@@ -92,7 +92,9 @@ export function Foo({ items = defaultItems }: FooProps) {
       }
     });
 
-    // Check if getTotalLength is available (not available in jsdom)
+    // Check if getTotalLength is available
+    // This method is not available in jsdom (used in tests), so we check before using it
+    // to avoid runtime errors in test environments
     if (typeof tocPath.getTotalLength !== "function") {
       return;
     }
@@ -118,7 +120,9 @@ export function Foo({ items = defaultItems }: FooProps) {
         pathStart = 0;
       } else {
         // Draw an additional line when there's a change in indent levels
-        if (pathIndent !== x) path.push("L", pathIndent!, y);
+        if (pathIndent !== undefined && pathIndent !== x) {
+          path.push("L", pathIndent, y);
+        }
 
         path.push("L", x, y);
 

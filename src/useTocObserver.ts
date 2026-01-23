@@ -52,16 +52,29 @@ export function useTocObserver(
     );
 
     // Observe all elements with the given IDs
+    const observedElements: HTMLElement[] = [];
     ids.forEach((id) => {
       const element = document.getElementById(id);
       if (element && observerRef.current) {
         observerRef.current.observe(element);
+        observedElements.push(element);
+      } else if (!element) {
+        // Log warning for missing elements to help with debugging
+        console.warn(
+          `useTocObserver: Element with id "${id}" not found in DOM`,
+        );
       }
     });
 
-    // Cleanup
+    // Cleanup: properly disconnect observer when ids change
     return () => {
       if (observerRef.current) {
+        // Unobserve all elements before disconnecting
+        observedElements.forEach((element) => {
+          if (observerRef.current) {
+            observerRef.current.unobserve(element);
+          }
+        });
         observerRef.current.disconnect();
       }
     };
